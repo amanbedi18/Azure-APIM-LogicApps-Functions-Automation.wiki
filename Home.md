@@ -104,4 +104,50 @@ This script logs into Azure environment and parses the **DeploymentConfig.dev.js
 
 * The script dot sources the 2 scripts **UpdatePolicies.ps1** & **SetAPIMPolicy.ps1** as the functions in the 2 scripts will be frequently used by it.
 * The script then gets the product for the new API (assuming the product with the configured name already exists in the API management service), creates a new API if it does not already exist in the product and publishes it to the product.
-* 
+* Creates new user account, ad it to a new user group, adds the user group to product & publishes it.
+* Creates a new API management subscription at the product level.
+
+* It then calls the **CreateProductPolicy** function in the dot sourced **SetAPIMPolicy.ps1**
+* This function creates a new xml wadl policy definition file with the renewal period and rate limit values from  **APIMPolicyConfig.dev.json**.
+
+* It then upserts the first operation in the API 
+* The header values, url parameters & other operation properties can be modified here.
+
+* Once the operation is created the **setPolicies** function in the dot sourced **UpdatePolicies.ps1** script is called.
+* This function takes the following inputs:
+* OperationName : the operation name
+* LogicAppName : the logic app name intended to be set as the operation's backend
+* ResourceGroupName : the resource group name
+* APIMServiceName : the API management service name
+* APIName : the API name
+* PolicyFilePath : policy file path of the **BasePolicies.wadl.xml**
+* PathPrefix : url relative path prefix
+* OriginUrls : origin url's to be whitelisted
+* CacheParams : Cache parameters for the operation
+* BackendUrl : Backend url for the operation
+* EnableRetry :Enable retry flag
+
+* Based on the parameters the **BasePolicies.wadl.xml** is populated for the current operation with the policies corresponding to the desired configuration provided to the **setPolicies** function. The function performs the following steps:
+1. Creates API context and get API and current operations details (will be used further).
+2. Parses the **BasePolicies.wadl.xml** and removes all xml elements.
+3. Add baseline policy tags as xml elements in the file.
+4. If **BackendUrl** is provided for current operation, the **set-backend-service** policy is added with the backend url configured to the provided address.
+5. If **OriginUrls** are provided for current operation, the **cors** policy is added with the the given url's added to **origin** element in **allowed-origins** object. Also the **allowed-methods** & **allowed-headers** are set to * which means that all methods and types of headers are accessible, one can configure certain methods / header for each url here.
+6. If **CacheParams** are provided for current operation, the **cache-lookup** policy is added with the **vary-by-query-parameter** initialized with all parameters that require caching. Other properties like **cache-store duration**, **vary-by-header** etc can be configured here.
+7. If **EnableRetry** is provided for current operation, the **retry** policy is added with **retry count, interval** & other properties initialized.
+8. If **LogicAppName** is provided the the **rewrite-uri** policy is created by the following steps:
+* The xml element with dummy logic app linking template with **rewrite-uri** policy is created. This template will be updated dynamically with actual configuration for the given logic app.
+* Then the logic app reference is obtained.
+* A graph request is made to obtain the logic app's http rest trigger's callbakurl.
+* This rest call trigger url & signature. The signature is like a secret required along with trigger url in order to invoke the logic app. This signature must not be revealed, so in order to securely store and reference it, the same is stored as an API Management Property (stores any value as a secret in API management service).
+* Now the xml element holding the dummy logic app template for **rewrite-uri** policy is updated to point to trigger url of the current logic app's trigger and refer its signature by pointing to the newly created API management property storing the same as a secret.
+* It also modifies a json template comment in the xml element which holds the ARM reference of the logic app to complete the http rest trigger's mapping with the desired logic app. Without this, the policy will never know which logic app's trigger to rewrite the backend url to.
+* Finally the xml file is saved & the policy is applied to the operation.
+
+* The script then calls the **SetOperationPolicy** function in the dot sourced **SetAPIMPolicy.ps1**
+* This function creates a new xml wadl policy definition file with the rate limit value from  **APIMPolicyConfig.dev.json** & applies the rate limit policy to the operation.
+
+* The script then creates rest of the operations in the API along with their properties, definitions and policies.
+
+* Finally **WritePolicyToProduct** function in the dot sourced **SetAPIMPolicy.ps1**
+* This function writes the xml wadl policy definition file created previously by the **CreateProductPolicy** function & applies the policy to the product.
