@@ -60,5 +60,48 @@ Before deploying the automation scripts the following pre-requisite steps are to
 
 ### Now that the prerequisite steps are performed, we can execute the deployment scripts.
 
-1. Deploy the ARM template **APIMDeploy.json** with the parameters file selected as **APIMDeploy.parameters.dev.json**. It will deploy the following PaaS components.
+1. Deploy the ARM template **APIMDeploy.json** with the parameters file selected as **APIMDeploy.parameters.dev.json**. It will deploy the following PaaS components : 
 
+* A storage account for Azure Function (logs and diagnostic dumps)
+* A web service plan 
+* A web app for Azure Function configured with the storage account
+* Azure API Management service hosted on provided Virtual Network in Azure & configured with OMS logs with an existing OMS dashboard
+* An OMS service with dashboard configured with Logic Apps solution template.
+* An Azure Notification Hub
+
+2. Execute the **AzureFunctionConfig.ps1** with the following arguments:
+
+* **ResourceGroupName** : Resource group name
+* **ParamFilePath** : API Management ARM template parameter file path
+* **LogicAppParamFilePath** : Logic App ARM template parameter file path
+* **Environment** : Environment Identifier
+
+This script main purpose is to obtain function trigger url (assuming the function code with http trigger is published to the web app). One can skip this script and proceed to step 3 with a hardcoded URL. The following steps are performed:
+
+2.1. Logs into Azure environment, parses the **APIMDeploy.parameters.dev.json** file to get the function app name.
+2.2. The script also parses a json parameter file for logic app arm template service bus namespace name and service bus queue name, feel free to modify it to hardcode these values or configure to read from other json files.
+2.3. It then generates a SaS token (valid for 2 years) for the service bus queue.
+2.4. The service bust url, SaS token, queue url etc is then pushed to Azure function app settings.
+2.5. Finally the script gets the Master key for the function by using the credentials from publish profile and & function app service scm azurewebsite, the master key is then used to obtain the function key & finally the value of function trigger url is populated.
+
+3. Execute the **deploymentScript.ps1** with the following arguments:
+
+* **PolicyFilePath** : File path of **BasePolicies.wadl.xml** relative to execution directory
+* **APIMPolicyFilePath** : File path of **APIMBasePolicies.wadl.xml** relative to execution directory
+* **APIMPolicyConfigFilePath** : File path of **APIMPolicyConfig.dev.json** relative to execution directory
+* **ConfigurationFilePath** : File path of **DeploymentConfiguration** folder relative to execution directory
+* **Environment** : Environment Identifier 
+* **ClientId** : Client ID of service principal AD app
+* **resourceAppIdURI** : Resource App Id URI of service principal AD app
+* **TenantId** : Tenant Id of Azure AD
+* **ClientKey** : Client key of service principal AD app
+* **NotificationFunctionBackend** : Azure function trigger URL (as obtained from previous step / hardcode to the url)
+* **SubscriptionID** : Azure Subscription Id
+
+This script logs into Azure environment and parses the **DeploymentConfig.dev.json** to load the deployment configuration values and call the **CreateCRMAPI.ps1** with the same.
+
+3.1. **CreateCRMAPI.ps1** : This is the main deployment script which will deploy the API to API management service. In this case a new API with several operations, policies are created and published to a product with admins defined for the product. The following steps are executed by the script:
+
+* The script dot sources the 2 scripts **UpdatePolicies.ps1** & **SetAPIMPolicy.ps1** as the functions in the 2 scripts will be frequently used by it.
+* The script then gets the product for the new API (assuming the product with the configured name already exists in the API management service), creates a new API if it does not already exist in the product and publishes it to the product.
+* 
